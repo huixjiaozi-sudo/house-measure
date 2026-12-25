@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#f6f2eb"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="default">
+<title>房屋尺记 V2</title><link rel="manifest" href="manifest.json"><link rel="icon" href="icon.svg">
+<style>
+:root{--bg:#f6f2eb;--panel:#fffdfa;--ink:#292720;--muted:#817b70;--line:#ded7ca;--accent:#8b7052;--soft:#eee6da}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;padding-bottom:env(safe-area-inset-bottom)}
+header{padding:calc(12px + env(safe-area-inset-top)) 16px 12px;background:var(--panel);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
+h1{font-size:20px;margin:0}header small{color:var(--muted)}
+main{max-width:900px;margin:auto;padding:12px}
+.toolbar,.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:10px;margin-bottom:10px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+button,.filebtn{border:1px solid var(--line);background:#fff;border-radius:10px;padding:10px 12px;font-size:14px;color:var(--ink);cursor:pointer}
+button.primary{background:var(--accent);color:white;border-color:var(--accent)}button.active{background:var(--soft);border-color:var(--accent)}
+button:disabled{opacity:.4}
+input,textarea,select{border:1px solid var(--line);border-radius:9px;padding:9px;font:inherit;background:white;max-width:100%}
+#stage{position:relative;background:#e8e3da;border-radius:12px;overflow:hidden;min-height:240px;display:flex;align-items:center;justify-content:center;touch-action:pan-y}
+#photo{display:block;max-width:100%;max-height:68vh;object-fit:contain;user-select:none;-webkit-user-drag:none}
+#overlay{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
+#empty{padding:48px 20px;text-align:center;color:var(--muted)}
+.tooltitle{font-weight:650;margin-bottom:8px}.hint{font-size:12px;color:var(--muted);line-height:1.5}
+.chips{display:flex;gap:6px;flex-wrap:wrap}.chips button{padding:8px 9px;font-size:13px}
+#loupe{position:fixed;width:116px;height:116px;border:3px solid white;border-radius:50%;box-shadow:0 2px 12px #0006;overflow:hidden;display:none;z-index:20;pointer-events:none;background:#ddd}
+#loupe canvas{width:100%;height:100%}
+#toast{position:fixed;bottom:25px;left:50%;transform:translateX(-50%);background:#292720;color:white;padding:9px 14px;border-radius:20px;display:none;z-index:30;font-size:13px}
+small.muted{color:var(--muted)}
+footer{font-size:11px;color:var(--muted);text-align:center;padding:10px}
+</style></head>
+<body>
+<header><h1>房屋尺记 <small>V2</small></h1><small>毛坯房测量 · 装修点位记录</small></header>
+<main>
+<section class="toolbar">
+ <div class="row">
+  <label class="filebtn">从相册选择<input id="gallery" type="file" accept="image/*" hidden></label>
+  <label class="filebtn">直接拍照<input id="camera" type="file" accept="image/*" capture="environment" hidden></label>
+  <button id="saveProject">保存项目</button><button id="export">导出 JPG</button>
+ </div>
+ <div class="hint" style="margin-top:8px">建议先拍摄房间全景或墙面照片，再添加尺寸和插座点位。尺寸数值请以卷尺实测为准。</div>
+</section>
+<section class="panel">
+ <div class="tooltitle">标注工具</div>
+ <div class="row">
+  <button data-mode="select" class="active">选择/移动</button><button data-mode="measure">尺寸线</button><button data-mode="socket">插座点位</button><button data-mode="network">网口</button><button data-mode="text">文字备注</button>
+ </div>
+ <div id="modeOptions" style="margin-top:10px">
+  <div id="measureOptions" hidden><div class="row"><input id="measureValue" placeholder="实测尺寸，如 2.85 m" style="flex:1"><button id="startMeasure" class="primary">开始标注尺寸</button></div><div class="hint">依次点击照片上的起点和终点；两个端点均会显示放大镜辅助定位。完成后可拖动端点微调。</div></div>
+  <div id="socketOptions" hidden><div class="hint" style="margin-bottom:6px">选择类型后，点击照片放置；放置后可在“选择/移动”中拖动。</div><div class="chips" id="socketTypes"></div></div>
+  <div id="networkOptions" hidden><div class="hint">点击照片放置“网口”标记。</div></div>
+  <div id="textOptions" hidden><div class="row"><input id="noteText" placeholder="输入备注内容" style="flex:1"><button id="addNote" class="primary">放置文字</button></div><div class="hint">输入文字后点击照片放置。</div></div>
+ </div>
+</section>
+<section class="panel">
+ <div class="row"><button id="undo">撤销</button><button id="delete">删除选中</button><button id="clear">清空标注</button><span class="hint" id="status">尚未选择照片</span></div>
+</section>
+<section id="stage"><div id="empty">请从相册选择照片，或直接拍照开始记录</div><img id="photo" hidden><canvas id="overlay"></canvas></section>
+<section class="panel"><div class="tooltitle">项目管理</div><div class="row"><input id="projectName" placeholder="项目名称，如：主卧" style="flex:1"><button id="loadProject">读取本机项目</button></div><div class="hint">项目数据保存在当前设备浏览器中。请定期导出 JPG 备份成果；清理浏览器数据可能导致本地项目丢失。</div></section>
+<footer>房屋尺记 V2 · 离线可用（首次打开需联网加载）</footer>
+</main>
+<div id="loupe"><canvas width="232" height="232"></canvas></div><div id="toast"></div>
+<script>
+const $=id=>document.getElementById(id), stage=$('stage'),photo=$('photo'),canvas=$('overlay'),ctx=canvas.getContext('2d');
+const loupe=$('loupe'),lctx=loupe.querySelector('canvas').getContext('2d');
+const types=['标准五孔插座','斜五孔插座','三孔插座10A','三孔插座16A','四孔插座','带开关三孔插座','带开关斜五孔插座'];
+let mode='select',items=[],selected=-1,measureStage=0,pendingStart=null,selectedSocket=types[0],pendingText=false,drag=null,history=[];
+let imageData=null,projectName='未命名项目';
+function toast(s){$('toast').textContent=s;$('toast').style.display='block';setTimeout(()=>$('toast').style.display='none',1800)}
+function snapshot(){history.push(JSON.stringify(items));if(history.length>40)history.shift()}
+function setMode(m){mode=m;document.querySelectorAll('[data-mode]').forEach(b=>b.classList.toggle('active',b.dataset.mode===m));$('measureOptions').hidden=m!=='measure';$('socketOptions').hidden=m!=='socket';$('networkOptions').hidden=m!=='network';$('textOptions').hidden=m!=='text';measureStage=0;pendingStart=null;draw()}
+document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>setMode(b.dataset.mode));
+types.forEach(t=>{let b=document.createElement('button');b.textContent=t;b.onclick=()=>{selectedSocket=t;document.querySelectorAll('#socketTypes button').forEach(x=>x.classList.toggle('active',x===b))};if(t===selectedSocket)b.classList.add('active');$('socketTypes').append(b)});
+function fitCanvas(){if(!photo.naturalWidth)return;let r=photo.getBoundingClientRect(),sr=stage.getBoundingClientRect();canvas.width=Math.round(r.width*devicePixelRatio);canvas.height=Math.round(r.height*devicePixelRatio);canvas.style.width=r.width+'px';canvas.style.height=r.height+'px';canvas.style.position='absolute';canvas.style.left=(r.left-sr.left)+'px';canvas.style.top=(r.top-sr.top)+'px';ctx.setTransform(devicePixelRatio,0,0,devicePixelRatio,0,0);draw()}
+function point(e){let r=photo.getBoundingClientRect();return {x:Math.max(0,Math.min(1,(e.clientX-r.left)/r.width)),y:Math.max(0,Math.min(1,(e.clientY-r.top)/r.height))}}
+function xy(p){return {x:p.x*photo.clientWidth,y:p.y*photo.clientHeight}}
+function draw(){if(!photo.naturalWidth)return;ctx.clearRect(0,0,canvas.width,canvas.height);items.forEach((it,i)=>{let a=xy(it.p),sel=i===selected;ctx.save();ctx.lineWidth=sel?3:2;ctx.strokeStyle=sel?'#e35b36':'#a65f25';ctx.fillStyle='rgba(255,253,250,.94)';
+ if(it.type==='measure'){let b=xy(it.q);ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.stroke();[a,b].forEach(p=>{ctx.beginPath();ctx.arc(p.x,p.y,5,0,Math.PI*2);ctx.fillStyle='#fff';ctx.fill();ctx.stroke()});let mx=(a.x+b.x)/2,my=(a.y+b.y)/2;label(it.value||'尺寸',mx,my)}
+ else {let text=it.type==='socket'?it.name:it.type==='network'?'网口':it.text;label(text,a.x,a.y);ctx.beginPath();ctx.arc(a.x,a.y,5,0,Math.PI*2);ctx.stroke()}
+ ctx.restore()});if(mode==='measure'&&pendingStart){let p=xy(pendingStart);ctx.strokeStyle='#e35b36';ctx.beginPath();ctx.arc(p.x,p.y,7,0,Math.PI*2);ctx.stroke()}}
+function label(t,x,y){ctx.font='bold 13px -apple-system,sans-serif';let w=ctx.measureText(t).width+14;ctx.fillStyle='rgba(255,253,250,.94)';ctx.fillRect(x-w/2,y-27,w,22);ctx.fillStyle='#292720';ctx.fillText(t,x-w/2+7,y-12)}
+function showLoupe(p){let r=photo.getBoundingClientRect();let cx=r.left+p.x*r.width,cy=r.top+p.y*r.height;loupe.style.display='block';loupe.style.left=Math.max(8,Math.min(innerWidth-124,cx-58))+'px';loupe.style.top=Math.max(8,Math.min(innerHeight-140,cy-150))+'px';let sw=photo.naturalWidth,sh=photo.naturalHeight,sx=p.x*sw,sy=p.y*sh,side=Math.min(sw,sh)/5;lctx.clearRect(0,0,232,232);lctx.drawImage(photo,Math.max(0,sx-side/2),Math.max(0,sy-side/2),side,side,0,0,232,232);lctx.strokeStyle='#e33';lctx.lineWidth=2;lctx.beginPath();lctx.moveTo(116,88);lctx.lineTo(116,144);lctx.moveTo(88,116);lctx.lineTo(144,116);lctx.stroke()}
+function hideLoupe(){loupe.style.display='none'}
+function nearest(p){let best=-1,dist=0.035;items.forEach((it,i)=>{let d=Math.hypot(it.p.x-p.x,it.p.y-p.y);if(it.type==='measure'&&it.q)d=Math.min(d,Math.hypot(it.q.x-p.x,it.q.y-p.y));if(d<dist){dist=d;best=i}});return best}
+function pointerDown(e){if(!photo.naturalWidth)return;let p=point(e);
+ if(mode==='measure'){showLoupe(p);if(!measureStage){pendingStart=p;measureStage=1;draw();toast('已定位起点，请点击终点')}else{snapshot();items.push({type:'measure',p:pendingStart,q:p,value:$('measureValue').value.trim()||'尺寸'});pendingStart=null;measureStage=0;hideLoupe();draw();toast('尺寸线已添加')}return}
+ if(mode==='socket'||mode==='network'||(mode==='text'&&pendingText)){snapshot();if(mode==='socket')items.push({type:'socket',name:selectedSocket,p});else if(mode==='network')items.push({type:'network',p});else{items.push({type:'text',text:$('noteText').value.trim()||'备注',p});pendingText=false}selected=items.length-1;draw();return}
+ if(mode==='select'){let idx=nearest(p);selected=idx;if(idx>=0){let it=items[idx],d1=Math.hypot(it.p.x-p.x,it.p.y-p.y),d2=it.q?Math.hypot(it.q.x-p.x,it.q.y-p.y):99;drag={idx,which:d2<d1?'q':'p'};canvas.setPointerCapture(e.pointerId)}draw()}}
+function pointerMove(e){if(!photo.naturalWidth)return;let p=point(e);if(mode==='measure'&&measureStage)showLoupe(p);if(drag){let it=items[drag.idx];it[drag.which]=p;showLoupe(p);draw()}}
+function pointerUp(){if(drag){snapshot();drag=null;hideLoupe();draw()}}
+canvas.addEventListener('pointerdown',pointerDown);canvas.addEventListener('pointermove',pointerMove);canvas.addEventListener('pointerup',pointerUp);canvas.addEventListener('pointercancel',pointerUp);
+function loadFile(file){if(!file)return;let url=URL.createObjectURL(file);photo.onload=()=>{$('empty').hidden=true;photo.hidden=false;items=[];history=[];selected=-1;fitCanvas();$('status').textContent='照片已载入';URL.revokeObjectURL(url)};photo.src=url}
+$('gallery').onchange=e=>loadFile(e.target.files[0]);$('camera').onchange=e=>loadFile(e.target.files[0]);
+$('startMeasure').onclick=()=>{if(!photo.naturalWidth)return toast('请先选择照片');setMode('measure');toast('点击照片确定尺寸起点')};
+$('addNote').onclick=()=>{if(!$('noteText').value.trim())return toast('请先输入备注');pendingText=true;toast('请点击照片放置文字')};
+$('undo').onclick=()=>{if(history.length){items=JSON.parse(history.pop());selected=-1;draw()}};
+$('delete').onclick=()=>{if(selected<0)return toast('请先选中标注');snapshot();items.splice(selected,1);selected=-1;draw()};
+$('clear').onclick=()=>{if(!items.length)return;snapshot();items=[];selected=-1;draw()};
+function renderExport(){let w=photo.naturalWidth,h=photo.naturalHeight,out=document.createElement('canvas');out.width=w;out.height=h;let c=out.getContext('2d');c.drawImage(photo,0,0);let scale=w/photo.clientWidth;c.scale(scale,scale);items.forEach(it=>{let a={x:it.p.x*photo.clientWidth,y:it.p.y*photo.clientHeight};c.save();c.lineWidth=2;c.strokeStyle='#a65f25';c.fillStyle='rgba(255,253,250,.95)';if(it.type==='measure'){let b={x:it.q.x*photo.clientWidth,y:it.q.y*photo.clientHeight};c.beginPath();c.moveTo(a.x,a.y);c.lineTo(b.x,b.y);c.stroke();labelExport(c,it.value,(a.x+b.x)/2,(a.y+b.y)/2)}else labelExport(c,it.type==='socket'?it.name:it.type==='network'?'网口':it.text,a.x,a.y);c.restore()});return out}
+function labelExport(c,t,x,y){c.font='bold 13px sans-serif';let w=c.measureText(t).width+14;c.fillStyle='rgba(255,253,250,.95)';c.fillRect(x-w/2,y-27,w,22);c.fillStyle='#292720';c.fillText(t,x-w/2+7,y-12)}
+$('export').onclick=()=>{if(!photo.naturalWidth)return toast('请先选择照片');renderExport().toBlob(blob=>{let a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=(projectName||'房屋尺记')+'.jpg';a.click();URL.revokeObjectURL(a.href)},'image/jpeg',.94)};
+function project(){return {name:$('projectName').value||'未命名项目',image:photo.src.startsWith('data:')?photo.src:null,items}}
+$('saveProject').onclick=()=>{if(!photo.naturalWidth)return toast('请先选择照片');let cv=document.createElement('canvas');cv.width=photo.naturalWidth;cv.height=photo.naturalHeight;cv.getContext('2d').drawImage(photo,0,0);let data={name:$('projectName').value||'未命名项目',image:cv.toDataURL('image/jpeg',.85),items};let key='house_measure_projects';let all=JSON.parse(localStorage.getItem(key)||'{}');all[data.name]=data;localStorage.setItem(key,JSON.stringify(all));toast('项目已保存到本机')};
+$('loadProject').onclick=()=>{let all=JSON.parse(localStorage.getItem('house_measure_projects')||'{}'),names=Object.keys(all);if(!names.length)return toast('本机暂无保存项目');let name=prompt('输入要读取的项目名称：\\n'+names.join('\\n'),names[0]);if(!name||!all[name])return toast('未找到该项目');let d=all[name];$('projectName').value=d.name;items=d.items||[];photo.onload=()=>{photo.hidden=false;$('empty').hidden=true;fitCanvas()};photo.src=d.image;history=[];toast('项目已读取')};
+window.addEventListener('resize',fitCanvas);if('serviceWorker'in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
+</script></body></html>
